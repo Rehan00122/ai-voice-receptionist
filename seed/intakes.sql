@@ -1,0 +1,5 @@
+-- Fake older enquiries so the list doesn't look empty on camera. All fictional.
+INSERT INTO intakes (created_at, name, phone, email, matter_type, accident_date, city, injured, represented, booked_slot, status, summary) VALUES
+ (now() - interval '3 days', 'Dana Whitfield', '+1 720 555 0142', 'dana.w@example.com', 'Slip and fall', current_date - 10, 'Aurora', true, false, date_trunc('day', now()) + interval '1 day 17 hours', 'Contacted', 'Fell in a grocery store, wrist injury, no prior counsel.'),
+ (now() - interval '2 days', 'Marcus Lee', '+1 303 555 0188', 'marcus.lee@example.com', 'Car accident', current_date - 6, 'Lakewood', true, false, date_trunc('day', now()) + interval '2 days 21 hours', 'Contacted', 'Rear-ended at a light, neck pain, insurer already calling.'),
+ (now() - interval '1 day', 'Priya Natarajan', '+1 720 555 0110', 'priya.n@example.com', 'Dog bite', current_date - 3, 'Denver', true, false, date_trunc('day', now()) + interval '3 days 18 hours 30 minutes', 'Consult booked', 'Bitten by neighbour''s dog, stitches required.');

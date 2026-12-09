@@ -1,0 +1,146 @@
+{
+  "name": "Demo01 · Harbor & Pine · End of call summary",
+  "nodes": [
+    {
+      "id": "808713cd-eb73-44b3-94aa-1392aa348fad",
+      "name": "Vapi end of call",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "hp-end-of-call",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "webhookId": "42daec90-6756-4d64-bbb9-b50915293093"
+    },
+    {
+      "id": "2c586319-bbe0-4869-93bf-4794db9f7ce6",
+      "name": "Parse report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "jsCode": "\nconst m = $json.body.message ?? {};\nif (m.type !== 'end-of-call-report') return [];\nreturn [{ json: { callId: m.call?.id, transcript: m.artifact?.transcript ?? m.transcript ?? '', summary: m.analysis?.summary ?? m.summary ?? null } }];"
+      }
+    },
+    {
+      "id": "b8db984b-4ace-438a-b619-7e1d0ddbdcaa",
+      "name": "Attach transcript",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE intakes SET transcript = $1, summary = COALESCE(NULLIF($2, ''), summary) WHERE call_id = $3 RETURNING *, to_char(accident_date, 'YYYY-MM-DD') AS accident_day",
+        "options": {
+          "queryReplacement": "={{ [ $json.transcript, $json.summary, $json.callId ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "jbWU3hxjDWsATwel",
+          "name": "HP Postgres (Supabase)"
+        }
+      }
+    },
+    {
+      "id": "56eb6a70-ec8e-4681-90f2-500aac1b7186",
+      "name": "Build email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "jsCode": "\n// Runs once per updated row; no row (caller hung up before saving) means no email.\nconst r = $json;\nconst esc = s => String(s ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);\nconst yn = v => v === true ? 'Yes' : v === false ? 'No' : 'Not stated';\nconst when = r.booked_slot ? new Date(r.booked_slot).toLocaleString('en-US', { timeZone: 'America/Denver', weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + ' MT' : 'Not booked';\nconst row = (k, v) => '<tr><td style=\"padding:6px 16px 6px 0;color:#6b766f\">' + k + '</td><td style=\"padding:6px 0\"><b>' + esc(v) + '</b></td></tr>';\nconst html = '<div style=\"font-family:Arial,sans-serif;font-size:16px;color:#1d2a24;max-width:640px\">'\n  + '<p style=\"color:#1f5e46;font-weight:bold;margin:0\">Harbor &amp; Pine Injury Law</p>'\n  + '<h2 style=\"margin:4px 0 16px\">New after-hours enquiry: ' + esc(r.name) + '</h2>'\n  + '<p style=\"background:#e8f3ec;padding:12px 16px;border-radius:8px\">' + esc(r.summary) + '</p>'\n  + '<table>' + row('Matter', r.matter_type) + row('Consultation', when) + row('Phone', r.phone) + row('Email', r.email)\n  + row('Accident date', r.accident_day || '') + row('City', r.city)\n  + row('Injured', yn(r.injured)) + row('Already represented', yn(r.represented)) + '</table>'\n  + '<p style=\"margin-top:20px;color:#6b766f\">Captured by the firm\\'s AI assistant. No legal advice was given. Please review before the consultation.</p>'\n  + '<h3>Call transcript</h3><pre style=\"white-space:pre-wrap;font-family:Arial,sans-serif;font-size:14px;background:#f6f5f1;padding:12px;border-radius:8px\">' + esc(r.transcript) + '</pre></div>';\nreturn [{ json: { from: \"Harbor & Pine AI Assistant <onboarding@resend.dev>\", to: [\"rehan.kashif68@gmail.com\"],\n  subject: 'New enquiry: ' + r.name + ' · ' + r.matter_type + ' · consult ' + when, html } }];"
+      }
+    },
+    {
+      "id": "b9d4457e-3e2e-494f-8f93-ca87b1b2b13e",
+      "name": "Email lawyer (Resend)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.resend.com/emails",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "irrLS0t2cNkODnDH",
+          "name": "HP Resend"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Vapi end of call": {
+      "main": [
+        [
+          {
+            "node": "Parse report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse report": {
+      "main": [
+        [
+          {
+            "node": "Attach transcript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Attach transcript": {
+      "main": [
+        [
+          {
+            "node": "Build email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build email": {
+      "main": [
+        [
+          {
+            "node": "Email lawyer (Resend)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

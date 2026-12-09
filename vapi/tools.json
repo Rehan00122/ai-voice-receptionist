@@ -1,0 +1,110 @@
+{
+  "_note": "Create these 3 tools in Vapi (Tools > Create > Function). Replace N8N_BASE with your n8n URL, e.g. https://n8n.example.com. All three post to the same n8n webhook, which switches on the tool name.",
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "check_availability",
+        "description": "Get the next two free 30-minute consultation slots.",
+        "parameters": {
+          "type": "object",
+          "properties": {}
+        }
+      },
+      "server": {
+        "url": "N8N_BASE/webhook/hp-tools"
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "book_consultation",
+        "description": "Book the slot the caller chose.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "slot": {
+              "type": "string",
+              "description": "ISO 8601 start time exactly as returned by check_availability"
+            },
+            "name": {
+              "type": "string"
+            },
+            "email": {
+              "type": "string",
+              "description": "Only if the caller gave one"
+            },
+            "phone": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "slot",
+            "name"
+          ]
+        }
+      },
+      "server": {
+        "url": "N8N_BASE/webhook/hp-tools"
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "save_intake",
+        "description": "Save the caller's intake details after booking.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "phone": {
+              "type": "string"
+            },
+            "email": {
+              "type": "string"
+            },
+            "matter_type": {
+              "type": "string",
+              "description": "e.g. Car accident"
+            },
+            "accident_date": {
+              "type": "string",
+              "description": "YYYY-MM-DD"
+            },
+            "city": {
+              "type": "string"
+            },
+            "injured": {
+              "type": "boolean"
+            },
+            "represented": {
+              "type": "boolean"
+            },
+            "booked_slot": {
+              "type": "string",
+              "description": "ISO 8601"
+            },
+            "summary": {
+              "type": "string",
+              "description": "One sentence"
+            }
+          },
+          "required": [
+            "name",
+            "phone",
+            "matter_type"
+          ]
+        }
+      },
+      "server": {
+        "url": "N8N_BASE/webhook/hp-tools"
+      }
+    }
+  ],
+  "assistant_server": {
+    "_note": "Assistant > Advanced > Server URL. Enable only the 'end-of-call-report' server message.",
+    "url": "N8N_BASE/webhook/hp-end-of-call"
+  }
+}

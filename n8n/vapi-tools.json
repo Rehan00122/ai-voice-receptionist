@@ -1,0 +1,334 @@
+{
+  "name": "Demo01 · Harbor & Pine · Vapi tools",
+  "nodes": [
+    {
+      "id": "ac1581fc-cb0e-4a35-8acb-5a72ac252845",
+      "name": "Vapi tool call",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "hp-tools",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "131f43c6-a9dd-44c7-8c87-60a84d643312"
+    },
+    {
+      "id": "da071d0a-3755-455f-99f3-f6c609473da5",
+      "name": "Parse tool call",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "jsCode": "\nconst m = $json.body.message ?? {};\nconst tc = (m.toolCallList ?? m.toolCalls ?? [])[0];\nif (!tc) throw new Error('No tool call in payload');\nlet args = tc.function?.arguments ?? {};\nif (typeof args === 'string') args = JSON.parse(args || '{}');\nreturn [{ json: { name: tc.function.name, toolCallId: tc.id, callId: m.call?.id ?? null, args } }];"
+      }
+    },
+    {
+      "id": "db9174a8-ea17-4c26-b3e7-e0ede8465cfd",
+      "name": "Which tool",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 3,
+        "output": "={{ ['check_availability','book_consultation','save_intake'].indexOf($json.name) }}"
+      }
+    },
+    {
+      "id": "6f6f6c8b-5cf9-41e9-a496-4c4a62904bee",
+      "name": "Cal.com slots",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        680,
+        100
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.cal.com/v2/slots",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "eventTypeId",
+              "value": "8107214"
+            },
+            {
+              "name": "start",
+              "value": "={{ $now.plus({days: 1}).toISODate() }}"
+            },
+            {
+              "name": "end",
+              "value": "={{ $now.plus({days: 8}).toISODate() }}"
+            },
+            {
+              "name": "timeZone",
+              "value": "America/Denver"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "cal-api-version",
+              "value": "2024-09-04"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "3AYGVHIzyQwY6uQU",
+          "name": "HP Cal.com"
+        }
+      }
+    },
+    {
+      "id": "262ac059-e23e-490c-877e-ec9e7bd61f00",
+      "name": "Pick two slots",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        100
+      ],
+      "parameters": {
+        "jsCode": "\n// First slot from 10 AM on each of the next two days that have slots, so the AI can say \"Tuesday or Wednesday\".\nconst days = $json.data ?? {};\nconst picks = [];\nfor (const day of Object.keys(days).sort()) {\n  const s = days[day].map(x => x.start).find(t => new Date(t).toLocaleString('en-US', { timeZone: 'America/Denver', hour: 'numeric', hour12: false }) >= 10) ?? days[day][0]?.start;\n  if (s) picks.push(s);\n  if (picks.length === 2) break;\n}\nconst say = t => new Date(t).toLocaleString('en-US', { timeZone: 'America/Denver', weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' });\nconst result = picks.length\n  ? picks.map((t, i) => 'Option ' + (i + 1) + ': ' + say(t) + ' Mountain Time (slot ' + t + ')').join('. ')\n  : 'No free slots found this week. Tell the caller an attorney will call them tomorrow to arrange a time.';\nreturn [{ json: { toolCallId: $('Parse tool call').first().json.toolCallId, result } }];"
+      }
+    },
+    {
+      "id": "8c4e1229-7e79-4087-aa47-0e81aacd0216",
+      "name": "Cal.com booking",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        680,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.cal.com/v2/bookings",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "cal-api-version",
+              "value": "2024-08-13"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ start: new Date($json.args.slot).toISOString(), eventTypeId: 8107214, attendee: { name: $json.args.name, email: (/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test($json.args.email || '') && !/@(example\\.(com|org|net)|[^@]*\\.test)$/i.test($json.args.email) ? $json.args.email : \"rehan.kashif68@gmail.com\"), timeZone: 'America/Denver', language: 'en' }, bookingFieldsResponses: { notes: 'Booked by AI assistant after hours. Phone: ' + ($json.args.phone || 'n/a') } }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "3AYGVHIzyQwY6uQU",
+          "name": "HP Cal.com"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "0625c535-cb33-49ba-946d-c9d5d6edacc5",
+      "name": "Booking result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        300
+      ],
+      "parameters": {
+        "jsCode": "\nconst ok = $json.status === 'success';\nconst t = $('Parse tool call').first().json.args.slot;\nconst say = new Date(t).toLocaleString('en-US', { timeZone: 'America/Denver', weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' });\nreturn [{ json: { toolCallId: $('Parse tool call').first().json.toolCallId,\n  result: ok ? 'Booked for ' + say + ' Mountain Time. A confirmation email is on its way.' : 'Booking failed, that slot may be gone. Call check_availability again and offer the new options.' } }];"
+      }
+    },
+    {
+      "id": "f82c25b6-89d5-4f61-9530-d72ecfff2e33",
+      "name": "Save intake",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        680,
+        500
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO intakes (name, phone, email, matter_type, accident_date, city, injured, represented, booked_slot, summary, call_id)\nVALUES ($1, $2, $3, COALESCE(NULLIF($4, ''), 'Car accident'), NULLIF($5, '')::date, $6, $7::boolean, $8::boolean, NULLIF($9, '')::timestamptz, $10, $11)\nON CONFLICT (call_id) DO UPDATE SET name = EXCLUDED.name, phone = EXCLUDED.phone, email = EXCLUDED.email, matter_type = EXCLUDED.matter_type,\n  accident_date = EXCLUDED.accident_date, city = EXCLUDED.city, injured = EXCLUDED.injured, represented = EXCLUDED.represented,\n  booked_slot = EXCLUDED.booked_slot, summary = EXCLUDED.summary\nRETURNING id",
+        "options": {
+          "queryReplacement": "={{ [ $json.args.name, $json.args.phone ?? null, $json.args.email ?? null, $json.args.matter_type ?? '', $json.args.accident_date ?? '', $json.args.city ?? null, $json.args.injured ?? null, $json.args.represented ?? null, $json.args.booked_slot ?? '', $json.args.summary ?? null, $json.callId ?? ('manual-' + Date.now()) ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "jbWU3hxjDWsATwel",
+          "name": "HP Postgres (Supabase)"
+        }
+      }
+    },
+    {
+      "id": "503c0fc5-c8be-469b-8f09-08c3b2679f1a",
+      "name": "Save result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        500
+      ],
+      "parameters": {
+        "jsCode": "return [{ json: { toolCallId: $('Parse tool call').first().json.toolCallId, result: 'Saved' } }];"
+      }
+    },
+    {
+      "id": "e760d890-4c28-44ac-a6b2-91f96396a8cd",
+      "name": "Reply to Vapi",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1140,
+        300
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ results: [{ toolCallId: $json.toolCallId, result: $json.result }] }) }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Vapi tool call": {
+      "main": [
+        [
+          {
+            "node": "Parse tool call",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse tool call": {
+      "main": [
+        [
+          {
+            "node": "Which tool",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Which tool": {
+      "main": [
+        [
+          {
+            "node": "Cal.com slots",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Cal.com booking",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Save intake",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cal.com slots": {
+      "main": [
+        [
+          {
+            "node": "Pick two slots",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cal.com booking": {
+      "main": [
+        [
+          {
+            "node": "Booking result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save intake": {
+      "main": [
+        [
+          {
+            "node": "Save result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick two slots": {
+      "main": [
+        [
+          {
+            "node": "Reply to Vapi",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Booking result": {
+      "main": [
+        [
+          {
+            "node": "Reply to Vapi",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save result": {
+      "main": [
+        [
+          {
+            "node": "Reply to Vapi",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
